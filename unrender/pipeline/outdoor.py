@@ -68,15 +68,26 @@ def main(module=None):
     group.add_argument('--drive-frame', type=int, help='zero-based offset from the first exposure')
     p.add_argument('--shot-frames', nargs=2, type=int, metavar=('FIRST','LAST'),
                    help='render an inclusive zero-based interval from --shot to numbered PNGs in --out')
+    p.add_argument('--frame-range', nargs=2, type=int, metavar=('FIRST', 'LAST'),
+                   help='clamp a --shot movie render to an inclusive zero-based frame interval')
     a = p.parse_args(common.argv())
     if a.shot_frames and not a.shot:
         p.error('--shot-frames requires --shot')
+    if a.frame_range and not a.shot:
+        p.error('--frame-range requires --shot')
     if a.drive_frame is not None and 'drive' not in shots:
         p.error('This case has no drive shot')
     scene = common.entry(module, a)
     if a.shot or a.drive_frame is not None:
         setup, renderer, frame_renderer = shots[a.shot or 'drive']
         setup(scene)
+        if a.frame_range:
+            start, stop = a.frame_range
+            if not 0 <= start <= stop <= scene.frame_end - scene.frame_start:
+                p.error('--frame-range lies outside the shot')
+            base_start = scene.frame_start
+            scene.frame_start = base_start + start
+            scene.frame_end = base_start + stop
         if a.shot_frames:
             start, stop = a.shot_frames
             if not 0 <= start <= stop <= scene.frame_end-scene.frame_start:
@@ -93,6 +104,24 @@ def main(module=None):
                 pending.replace(path)
             return
         if a.shot:
+            bit_depth = a.bit_depth if a.bit_depth is not None else (10 if a.cinema else 8)
+            if a.temporal_denoise:
+                hook = getattr(module, 'develop_linear_frame', None)
+                active = getattr(module, 'uses_linear_developer', None)
+                if hook is not None and (active is None or active(scene)):
+                    developer = lambda exr, out, idx: hook(scene, exr, out, idx)
+                else:
+                    developer = None
+                return render.animation_temporal(
+                    scene,
+                    a.out,
+                    crf=14 if a.cinema else 16,
+                    bit_depth=bit_depth,
+                    frame_developer=developer,
+                    clear_out=a.clear_out,
+                )
+            if a.cinema and renderer is render.animation:
+                return render.animation(scene, a.out, crf=14, bit_depth=bit_depth)
             return renderer(scene, a.out)
         frame = scene.frame_start + a.drive_frame
         if not scene.frame_start <= frame <= scene.frame_end:

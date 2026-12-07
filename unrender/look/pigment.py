@@ -8,20 +8,20 @@ from unrender.core.labels import mask_plane
 
 
 def overlap_tile(swatch, overlap_xy):
-    """Wrap a scalar swatch by overlapping its edges in original orientation, removing the overlap."""
+    """Wrap a 2D scalar or 3D multi-channel swatch by cosine-blending opposite edges."""
     tile = np.asarray(swatch)
-    if tile.ndim != 2:
-        raise ValueError("Expected a scalar swatch")
+    if tile.ndim not in (2, 3):
+        raise ValueError("Expected a 2D scalar or 3D multi-channel swatch")
     for axis, overlap in zip((1, 0), overlap_xy, strict=True):
         if not 2 <= overlap < tile.shape[axis] // 2:
             raise ValueError("Expected a blend at least two pixels wide and less than half the swatch")
         rows = np.moveaxis(tile, axis, -1)
-        joined = rows[:, :-overlap].copy()
+        joined = rows[..., :-overlap].copy()
         # The seam lies inside the tile. At the wrap, consecutive texels are
         # still neighbours from the source. The cosine has zero slope at both ends.
         t = .5 - .5 * np.cos(np.linspace(0, np.pi, overlap))
-        blend = rows[:, -overlap:] * (1-t) + rows[:, :overlap] * t
-        joined[:, :overlap] = np.rint(blend) if np.issubdtype(tile.dtype, np.integer) else blend
+        blend = rows[..., -overlap:] * (1 - t) + rows[..., :overlap] * t
+        joined[..., :overlap] = np.rint(blend) if np.issubdtype(tile.dtype, np.integer) else blend
         tile = np.moveaxis(joined, -1, axis)
     return tile
 

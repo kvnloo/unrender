@@ -104,5 +104,13 @@ def render_sensor_crop(scene, out, box):
     if scene.get('phone_exposure') and Path(out).suffix.lower() == '.png':
         return phone_render.still(scene, out, crop=box)
 
+def uses_linear_developer(scene):
+    return bool(scene.get('phone_exposure'))
+
+
+def develop_linear_frame(_scene, linear_exr, png_out, frame_index):
+    phone_render.post(linear_exr, png_out, '--frame', frame_index)
+
+
 if __name__=='__main__':
     outdoor.main()

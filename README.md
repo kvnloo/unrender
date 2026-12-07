@@ -71,6 +71,21 @@ Requirements:
 /unrender cake.png and render a turntable video of material, normal and wireframe
 ```
 
+## Fork upgrades (`kvnloo/unrender`)
+
+This fork keeps 100% compatibility with upstream `chingswy/unrender` while adding four universal upgrades across the shared library and CLI:
+
+- **Frequency-locked gigapixel refinement** (`unrender/look/gigapixel.py`, `scripts/image/gigapixel.py`): sub-pixel registration, monotonic per-channel tone-LUT lock, whole-tile low-pass bass locking (`sigma >= 32–64 px`) so the `4–48 px` physical material midrange transfers without colour drift or crackle, cosine-feathered tile stitching and provenance manifests.
+- **Full-RGB de-lit PBR extraction** (`unrender/look/pbr.py`, `scripts/image/pbr.py`): replaces 1-channel grayscale luminance-only crops with seamless chromaticity-preserving RGB `albedo`, physically-scaled OpenGL `+Y` `normal`, cavity `roughness` and 16-bit `height` bundles carrying `source_px` provenance.
+- **UV-Jacobian truth-texel & 90° relight audits** (`scripts/blender/texel_density.py`, `scripts/blender/relight_test.py`): measures exact screen-space `min sigma` separating Canvas Texels from Truth Texels (catching fake 16K UV bakes on both UV and `BOX`-projected materials) and automates locked-camera 90° sun-swing relighting checks.
+- **Cinema temporal rendering & 10-bit mastering** (`unrender/pipeline/render.py`, `unrender/camera/develop/io.py`): Apple Silicon Metal `kernel_optimization_level = 'OFF'` JIT speedup, named `hd`/`2k`/`4k` delivery scales, `--cinema` (`BLACKMAN_HARRIS` `filter_width = 1.0` + accurate OIDN), `--temporal-denoise` (Blender 5.3 multilayer EXR motion-vector `denoise_animation` + optional `--clear-out` CLEAR/LOOK dual output) and 10-bit BT.709 `yuv420p10le` H.264 mastering.
+
+Run the verification suite (unit tests + headless Blender integration tests):
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
 ## Examples
 
 Finished cases, each with scene code, texture assets and a README with the commands that render its stills and videos. Renders are not committed; the commands write them under `build/`. The original photographs stay private.

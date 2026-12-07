@@ -1,12 +1,33 @@
 """Size a working image in pixels from its (width,height), preserving aspect and reducing only large references to the working short edge."""
 
 WORKING_SHORT_EDGE = 1000
+DELIVERY_PRESETS = {
+    "working": WORKING_SHORT_EDGE,
+    "hd": 1080,
+    "2k": 1440,
+    "4k": 2160,
+}
 
 
-def working_size(size, short_edge=WORKING_SHORT_EDGE):
-    if short_edge < 1:
+def resolve_short_edge(spec):
+    """Resolve a preset name ('working', 'hd', '2k', '4k') or positive integer short edge."""
+    if spec is None:
+        return None
+    if isinstance(spec, str):
+        key = spec.strip().lower()
+        if key in DELIVERY_PRESETS:
+            return DELIVERY_PRESETS[key]
+        spec = int(key)
+    if int(spec) < 1:
         raise ValueError("short edge must be positive")
-    if min(size) <= short_edge:
+    return int(spec)
+
+
+def working_size(size, short_edge=WORKING_SHORT_EDGE, *, allow_upscale=False):
+    short_edge = resolve_short_edge(short_edge)
+    if short_edge is None:
+        return tuple(size)
+    if not allow_upscale and min(size) <= short_edge:
         return tuple(size)
     return tuple(round(length * short_edge / min(size)) for length in size)
 

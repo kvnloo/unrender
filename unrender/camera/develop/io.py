@@ -115,9 +115,14 @@ def encode_video(pattern, out, *, fps, crf=17, start=0, frames=None, tag_srgb=Tr
     if frames is not None:
         cmd.extend(["-frames:v", str(frames)])
     # 4:2:0 needs even dimensions; preserve every working pixel on odd-sized frames.
-    if pixel_format not in ("yuv420p", "yuv444p"):
-        raise ValueError("Expected yuv420p or yuv444p")
-    filters = ["pad=ceil(iw/2)*2:ceil(ih/2)*2"] if pixel_format == "yuv420p" else []
+    if pixel_format not in ("yuv420p", "yuv444p", "yuv420p10le", "yuv444p10le"):
+        raise ValueError("Expected yuv420p, yuv444p, yuv420p10le or yuv444p10le")
+    filters = ["pad=ceil(iw/2)*2:ceil(ih/2)*2"] if pixel_format.startswith("yuv420") else []
+    profile_args = []
+    if pixel_format == "yuv420p10le":
+        profile_args = ["-profile:v", "high10"]
+    elif pixel_format == "yuv444p10le":
+        profile_args = ["-profile:v", "high444"]
     if tag_srgb:
         filters.extend(["scale=out_color_matrix=bt709:out_range=tv",
                         "setparams=range=limited:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1"])
@@ -142,6 +147,7 @@ def encode_video(pattern, out, *, fps, crf=17, start=0, frames=None, tag_srgb=Tr
                 *(["-vf", ",".join(filters)] if filters else []),
                 "-c:v",
                 "libx264",
+                *profile_args,
                 "-crf",
                 str(crf),
                 "-pix_fmt",

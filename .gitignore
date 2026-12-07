@@ -33,7 +33,7 @@ results/*/renders/
 *.[mM][kK][vV]
 *.[aA][vV][iI]
 *.[mM]4[vV]
-# Regression checks against local reference renders stay local.
-/tests/
+# Regression checks against private local reference photos stay local.
+/tests/local/
 scripts/check_example.py
 results/tunnel/scene/checks/rebuild.py

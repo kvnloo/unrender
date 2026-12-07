@@ -1,1 +1,1 @@
-"""Beside geometry. Materials, UVs and the texture library: pigment (de-lit seamless swatches)."""
+"""Beside geometry. Materials, UVs and textures: pigment, full-RGB PBR extraction and gigapixel refinement."""

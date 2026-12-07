@@ -146,6 +146,14 @@ def cutaway(scene, collection, res):
             if kind=='rgb':
                 bpy.app.handlers.render_write.remove(phone_render.studio_capture)
 
+def uses_linear_developer(scene):
+    return bool(scene.get('develop_phone'))
+
+
+def develop_linear_frame(_scene, linear_exr, png_out, frame_index):
+    phone_render.post(linear_exr, png_out, '--frame', frame_index)
+
+
 def register_shots(register):
     register('orbit', orbit.setup, phone_render.video, frame_renderer=phone_render.still)
     register('water-loop', orbit.water_loop, phone_render.video, frame_renderer=phone_render.still)
