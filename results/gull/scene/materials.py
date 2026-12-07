@@ -1,7 +1,26 @@
 """Lakeshore surface finishes. All spatial textures use local metre coordinates."""
+import os
+from pathlib import Path
+
 import bpy
 from scene.layout import CAP_SIDE, CASE, SHAFT
 from scene.lake.demo_common import principled
+
+
+def _pbr_bundle(slug):
+    root = os.environ.get('UNRENDER_PBR_DIR')
+    if not root:
+        return None
+    base = Path(root)
+    albedo = base / f'{slug}-albedo.png'
+    if not albedo.is_file():
+        return None
+    return {
+        'albedo': albedo,
+        'normal': base / f'{slug}-normal.png',
+        'roughness': base / f'{slug}-roughness.png',
+        'height': base / f'{slug}-height.png',
+    }
 
 
 def scaled(tree, vector, scale):
@@ -42,15 +61,64 @@ def bump(tree, value, distance, strength):
 def granite(mat, *, polished=False, weathered=True):
     tree=mat.node_tree
     p=tree.nodes['Principled BSDF']
+    slug='granite-grain' if polished else 'shaft-minerals'
+    bundle=_pbr_bundle(slug)
+    vec=tree.nodes.new('ShaderNodeTexCoord').outputs['Object']
+    repeat=13.18667 if polished else 12.57979
+    scaled_vec=scaled(tree,vec,(repeat,)*3)
+    if bundle is not None:
+        tex=tree.nodes.new('ShaderNodeTexImage')
+        tex.image=bpy.data.images.load(str(bundle['albedo']),check_existing=True)
+        tex.image.colorspace_settings.name='sRGB'
+        tex.projection='BOX'
+        tex.projection_blend=.08
+        tree.links.new(scaled_vec,tex.inputs['Vector'])
+        base=tex.outputs['Color']
+        if bundle['roughness'].is_file():
+            rtex=tree.nodes.new('ShaderNodeTexImage')
+            rtex.image=bpy.data.images.load(str(bundle['roughness']),check_existing=True)
+            rtex.image.colorspace_settings.name='Non-Color'
+            rtex.projection='BOX';rtex.projection_blend=.08
+            tree.links.new(scaled_vec,rtex.inputs['Vector'])
+            tree.links.new(rtex.outputs['Color'],p.inputs['Roughness'])
+        else:
+            p.inputs['Roughness'].default_value=.54
+        p.inputs['IOR'].default_value=1.52
+        if polished and weathered:
+            uv=tree.nodes.new('ShaderNodeVectorMath')
+            uv.operation='ADD'
+            tree.links.new(scaled(tree,vec,(1/CAP_SIDE,)*3),uv.inputs[0])
+            uv.inputs[1].default_value=(.5,.5,0)
+            wet=tree.nodes.new('ShaderNodeTexImage')
+            wet.image=bpy.data.images.load(str(CASE/'assets/cap-wetness.png'),check_existing=True)
+            wet.image.colorspace_settings.name='Non-Color'
+            wet.extension='EXTEND'
+            tree.links.new(uv.outputs[0],wet.inputs['Vector'])
+            film=tree.nodes.new('ShaderNodeMixRGB')
+            film.blend_type='MULTIPLY'
+            tree.links.new(wet.outputs['Color'],film.inputs[0])
+            tree.links.new(base,film.inputs[1])
+            film.inputs[2].default_value=(.83,.81,.77,1)
+            base=film.outputs[0]
+            tree.links.new(wet.outputs['Color'],p.inputs['Coat Weight'])
+            p.inputs['Coat IOR'].default_value=1.333
+            p.inputs['Coat Roughness'].default_value=.085
+        tree.links.new(base,p.inputs['Base Color'])
+        if bundle['height'].is_file():
+            htex=tree.nodes.new('ShaderNodeTexImage')
+            htex.image=bpy.data.images.load(str(bundle['height']),check_existing=True)
+            htex.image.colorspace_settings.name='Non-Color'
+            htex.projection='BOX';htex.projection_blend=.08
+            tree.links.new(scaled_vec,htex.inputs['Vector'])
+            bump(tree,htex.outputs['Color'],.00022 if polished else .00038,.28 if polished else .40)
+        return
     tex=tree.nodes.new('ShaderNodeTexImage')
     file='granite-grain.jpg' if polished else 'shaft-minerals.jpg'
     tex.image=bpy.data.images.load(str(CASE/'assets'/file),check_existing=True)
     tex.image.colorspace_settings.name='Non-Color'
     tex.projection='BOX'
     tex.projection_blend=.08
-    vec=tree.nodes.new('ShaderNodeTexCoord').outputs['Object']
-    repeat=13.18667 if polished else 12.57979
-    tree.links.new(scaled(tree,vec,(repeat,)*3),tex.inputs['Vector'])
+    tree.links.new(scaled_vec,tex.inputs['Vector'])
     if polished:
         colors=[(0,(.071,.074,.084)),(.34,(.195,.201,.209)),
                 (.60,(.345,.350,.355)),(.88,(.58,.575,.55)),(1,(.73,.72,.67))]
@@ -223,16 +291,44 @@ def finish_surfaces(ctx):
 
 
 def feather_relief(mat, trunk, texture, repeat, distance, strength):
-    """Bind a small de-lit feather swatch to the bird, across separate vane meshes."""
+    """Bind a small de-lit feather swatch (or upgraded PBR bundle) to the bird, across separate vane meshes."""
     t=mat.node_tree
     p=t.nodes['Principled BSDF']
     original=p.inputs['Base Color'].links[0].from_socket
+    bundle=_pbr_bundle(Path(texture).stem)
+    coords=t.nodes.new('ShaderNodeTexCoord');coords.object=trunk
+    scaled_vec=scaled(t,coords.outputs['Object'],repeat)
+    if bundle is not None:
+        tex=t.nodes.new('ShaderNodeTexImage')
+        tex.image=bpy.data.images.load(str(bundle['albedo']),check_existing=True)
+        tex.image.colorspace_settings.name='sRGB'
+        tex.projection='BOX';tex.projection_blend=.15
+        t.links.new(scaled_vec,tex.inputs[0])
+        variation=t.nodes.new('ShaderNodeMixRGB')
+        variation.blend_type='MULTIPLY';variation.inputs[0].default_value=.55
+        t.links.new(original,variation.inputs[1]);t.links.new(tex.outputs['Color'],variation.inputs[2])
+        t.links.new(variation.outputs[0],p.inputs['Base Color'])
+        htex=tex
+        if bundle['height'].is_file():
+            htex=t.nodes.new('ShaderNodeTexImage')
+            htex.image=bpy.data.images.load(str(bundle['height']),check_existing=True)
+            htex.image.colorspace_settings.name='Non-Color'
+            htex.projection='BOX';htex.projection_blend=.15
+            t.links.new(scaled_vec,htex.inputs[0])
+        old=p.inputs['Normal'].links
+        underneath=old[0].from_socket if old else None
+        ridge=t.nodes.new('ShaderNodeBump')
+        ridge.label='Feather microrelief'
+        ridge.inputs['Strength'].default_value=strength
+        ridge.inputs['Distance'].default_value=distance
+        if underneath:t.links.new(underneath,ridge.inputs['Normal'])
+        t.links.new(htex.outputs['Color'],ridge.inputs['Height']);t.links.new(ridge.outputs[0],p.inputs['Normal'])
+        return
     tex=t.nodes.new('ShaderNodeTexImage')
     tex.image=bpy.data.images.load(str(CASE/'assets'/texture),check_existing=True)
     tex.image.colorspace_settings.name='Non-Color'
     tex.projection='BOX';tex.projection_blend=.15
-    coords=t.nodes.new('ShaderNodeTexCoord');coords.object=trunk
-    t.links.new(scaled(t,coords.outputs['Object'],repeat),tex.inputs[0])
+    t.links.new(scaled_vec,tex.inputs[0])
     pigment=palette(t,tex.outputs['Color'],[(.05,(.58,)*3),(.49,(.97,)*3),(.95,(1.,)*3)])
     variation=t.nodes.new('ShaderNodeMixRGB')
     variation.blend_type='MULTIPLY';variation.inputs[0].default_value=.66

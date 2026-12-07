@@ -14,7 +14,9 @@
 | Extract matching crops | [image/crop.py](../scripts/image/crop.py) | `ref.png crops --render render.png --regions boxes.json` |
 | Split a generated sheet | [image/split_views.py](../scripts/image/split_views.py) | `row.png --outputs left.png right.png --cuts 512` |
 | Rectify a measured plane | [image/rectify.py](../scripts/image/rectify.py) | `ref.png --plane plane.json --transform transform.json --out plane.png` |
-| De-light a swatch and join its edges | [unrender.look.pigment](../unrender/look/pigment.py) | `pigment(linear_swatch, sigma_px, overlap_xy=(x, y))` trims the overlap in texels. Use `overlap_tile(swatch, (x, y))` on an existing scalar mask. Omitting the overlap gives the mirrored output of [image/pigment.py](../scripts/image/pigment.py). |
+| De-light a swatch and join its edges | [unrender.look.pigment](../unrender/look/pigment.py) | `pigment(linear_swatch, sigma_px, overlap_xy=(x, y))` trims the overlap in texels. `overlap_tile(swatch, (x, y))` works on both 2D scalar masks and 3D RGB/normal tiles. Omitting the overlap gives the mirrored output of [image/pigment.py](../scripts/image/pigment.py). |
+| Build a frequency-locked gigapixel pyramid | [image/gigapixel.py](../scripts/image/gigapixel.py), [unrender.look.gigapixel](../unrender/look/gigapixel.py) | `merge parent.png gen.png --sigma-px 48 --out merged.png` locks only bass (`sigma >= 32-64 px`) so the `4-48 px` material midrange transfers with zero drift. `pyramid src.png --out-dir pyr --target-long-edge 4096 [--provider-cmd ...]` builds feathered multi-level tiles with `manifest.json`. |
+| Extract a full-RGB de-lit PBR bundle | [image/pbr.py](../scripts/image/pbr.py), [unrender.look.pbr](../unrender/look/pbr.py) | `swatch.png --out-dir assets/pbr --name granite --sigma-px 48 --overlap-xy 64 64 --physical-size-m 0.25 --source-px W H` writes seamless `albedo`, `normal` (OpenGL `+Y`), `roughness`, 16-bit `height` and `*-pbr.json` provenance. |
 | Compare shape by ID and landmarks | [image/silhouette.py](../scripts/image/silhouette.py) | `ref-ids.png ids.png --label 3 --overlay shape.png --out shape.json` |
 | Measure signed edge offsets and widths | [image/edge_profiles.py](../scripts/image/edge_profiles.py) | `ref.png render.png --traces edges.json --offsets -23 23 .25 --out widths.json` |
 | Score named colour chips | [image/patch_stats.py](../scripts/image/patch_stats.py) | `ref.png render.png --regions chips.json --out chips-scored.json` |
@@ -34,11 +36,11 @@
 | Fit tone and colour on chips | [fit/response.py](../scripts/fit/response.py) | `raw.exr ref.png --chips chips.json --initial profile.json --metrics errors.json --out fitted.json` |
 | Fit blur and seeded noise | [fit/sensor.py](../scripts/fit/sensor.py) | `raw.exr ref.png --profile profile.json --samples samples.json --seed 7 --out sensor.json` |
 | Develop linear RGB and optional depth | [unrender.camera.develop](../unrender/camera/develop/__init__.py) | `develop_still(raw, out, profile, depth=z, short_edge=None)` delivers the source resolution. Select channel, luminance or dual exposure in the profile. |
-| Develop and encode a sequence | [unrender.camera.develop](../unrender/camera/develop/__init__.py) | Pass ordered exposures to `develop_frames`, then call `encode_video(pattern, out, fps=fps, frames=count, crf=crf, pixel_format=fmt)`. Use `yuv444p` to retain an odd raster or `yuv420p` to pad to even dimensions. |
+| Develop and encode a sequence | [unrender.camera.develop](../unrender/camera/develop/__init__.py) | Pass ordered exposures to `develop_frames`, then call `encode_video(pattern, out, fps=fps, frames=count, crf=crf, pixel_format=fmt)`. Supports 8-bit (`yuv420p`, `yuv444p`) and 10-bit BT.709 mastering (`yuv420p10le`, `yuv444p10le`). |
 
 ## S1–S5 · Build entry by scene type
 
-Supply `scene/cameras.json` and a `scene/build.py` implementing `build(scene, *, upto=None)`. Call the entry beneath the case’s main guard. Common options include `--camera`, `--upto`, `--samples`, `--scale` and `--out`.
+Supply `scene/cameras.json` and a `scene/build.py` implementing `build(scene, *, upto=None)`. Call the entry beneath the case’s main guard. Common options include `--camera`, `--upto`, `--samples`, `--scale` (working/native/percentage or `hd`/`2k`/`4k`), `--cinema` (Blackman-Harris `filter_width=1.0` + accurate OIDN + 10-bit default), `--temporal-denoise`, `--fps`, `--bit-depth`, `--frame-range`, `--clear-out` and `--out`.
 
 | Scene | Module | Usage |
 |---|---|---|
@@ -62,6 +64,8 @@ Supply `scene/cameras.json` and a `scene/build.py` implementing `build(scene, *,
 | Bound clearance along a moving shot | [unrender.review.inspect.walk_clearance](../unrender/review/inspect/walk_clearance.py) | `rigid_path_clearance(scene, objects, speed_limits=speeds, closed=loop)` checks a linearly translating camera against evaluated rigid surfaces. Bound each object's fastest point in metres per second, including rotation. |
 | Orbit one or several collections | [blender/turntable.py](../scripts/blender/turntable.py) | `--collection desk office --passes rgb,normal,wire --frames 72 --res 1000 --out office.mp4` |
 | Render linear light bases | [blender/render_basis.py](../scripts/blender/render_basis.py) | `--camera photo --upto light --samples 8 --out basis`. Subtract the dark exposure from each basis before fitting with a fixed dark offset. |
+| Audit UV-Jacobian texel density (Canvas vs. Truth) | [blender/texel_density.py](../scripts/blender/texel_density.py), [unrender.review.inspect.texel_density](../unrender/review/inspect/texel_density.py) | `--camera photo --scale 2k --heatmap density.png --out density.json`. Measures worst-direction `min sigma` for UV and BOX maps, catching fake upscales when `source_px` in `*-pbr.json` falls below 1.0 texel/px. |
+| Run 90° sun-swing relight audit | [blender/relight_test.py](../scripts/blender/relight_test.py), [unrender.review.inspect.relight](../unrender/review/inspect/relight.py) | `--camera photo --upto dirt --samples 16 --sheet relight.png --out relight.json`. Rotates directional sun lights by `0°/+90°/-90°` at locked camera/exposure to verify zero baked lighting. |
 
 ## S1–S4 · Modeling helpers
 

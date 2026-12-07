@@ -20,9 +20,20 @@ def parser(description=None):
     p.add_argument('--camera', default='photo')
     p.add_argument('--out', required=True, type=Path)
     p.add_argument('--samples', type=int, default=16)
-    p.add_argument('--scale', help='percentage between working and native size; '
-                                   'default caps the short edge at 1000 px. Use native for 1:1')
+    p.add_argument('--scale', help='percentage between working and native size, native for 1:1, '
+                                   'or delivery preset (working, hd, 2k, 4k)')
     p.add_argument('--upto', choices=LAYERS, help='last layer built by the case')
+    p.add_argument('--cinema', action='store_true',
+                   help='enable Blackman-Harris filter_width=1.0, accurate OIDN and 10-bit default mastering')
+    p.add_argument('--filter-width', type=float, help='Cycles pixel filter width (e.g. 1.0 for crisp optics)')
+    p.add_argument('--temporal-denoise', action='store_true',
+                   help='render multilayer EXRs with motion vectors and run Cycles temporal denoise_animation')
+    p.add_argument('--bit-depth', type=int, choices=(8, 10),
+                   help='H.264 output bit depth (default 10 with --cinema, else 8)')
+    p.add_argument('--fps', type=int, help='override scene frame rate for shots (e.g. 24, 30, 60)')
+    p.add_argument('--motion-blur', action='store_true', help='enable 180-degree shutter motion blur')
+    p.add_argument('--clear-out', type=Path,
+                   help='with --temporal-denoise, also write raw AgX CLEAR movie alongside LOOK output')
     return p
 
 
@@ -83,6 +94,20 @@ def entry(module, args):
     root = Path(module.__file__).resolve().parents[1]
     scene, _, _ = build_case(root, args.camera, samples=args.samples, scale=args.scale,
                              upto=args.upto, module=module)
+    if getattr(args, 'cinema', False):
+        fw = args.filter_width if getattr(args, 'filter_width', None) is not None else 1.0
+        render.cinema(
+            scene,
+            samples=args.samples,
+            filter_width=fw,
+            motion_blur=getattr(args, 'motion_blur', False),
+        )
+    elif getattr(args, 'filter_width', None) is not None:
+        scene.cycles.pixel_filter_type = 'BLACKMAN_HARRIS'
+        scene.cycles.filter_width = float(args.filter_width)
+    if getattr(args, 'fps', None):
+        scene.render.fps = int(args.fps)
+        scene.render.fps_base = 1.0
     return scene
 
 

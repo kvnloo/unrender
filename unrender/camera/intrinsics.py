@@ -9,7 +9,7 @@ from pathlib import Path
 
 import bpy
 from mathutils import Matrix, Vector
-from unrender.core.resolution import WORKING_SHORT_EDGE, working_size
+from unrender.core.resolution import DELIVERY_PRESETS, WORKING_SHORT_EDGE, working_size
 
 
 def load(path):
@@ -54,7 +54,8 @@ def add(spec, collection, clip=(0.02, 1000.0)):
 def render_size(resolution, scale=None, *, window_size=None):
     """Size a registered frame, or a crop inside it, to a working short edge of 1000 px.
 
-    A smaller reference stays at 1:1. Numeric percentages choose between working and native size.
+    A smaller reference stays at 1:1 under default/percentage scaling. Named delivery
+    presets ('hd', '2k', '4k', 'working') scale proportionally to that short edge.
     Explicit 'native' uses the registered pixels, including smaller camera registrations.
     """
     w, h = resolution
@@ -63,8 +64,14 @@ def render_size(resolution, scale=None, *, window_size=None):
         raise ValueError('Camera and window dimensions must be positive')
     if scale == 'native':
         return w, h
+    if isinstance(scale, str) and scale.strip().lower() in DELIVERY_PRESETS:
+        target = DELIVERY_PRESETS[scale.strip().lower()]
+        if window_size is None:
+            return working_size(resolution, target, allow_upscale=True)
+        factor = target / short
+        return tuple(max(1, round(n * factor)) for n in (w, h))
     if scale is not None and (not math.isfinite(float(scale)) or float(scale) <= 0):
-        raise ValueError('Use a positive scale percentage or native')
+        raise ValueError('Use a positive scale percentage, native, or delivery preset (hd/2k/4k)')
     target = max(WORKING_SHORT_EDGE, round(short * float(scale or 0)/100))
     if window_size is None:
         return working_size(resolution, target)
